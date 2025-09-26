@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vehicle Business Dashboard</title>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#94a3b8; --accent:#06b6d4; --accent-2:#10b981; --glass: rgba(255,255,255,0.03);
+      --glass-2: rgba(255,255,255,0.02);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%; margin:0; background:linear-gradient(180deg,#071021 0%, #081226 100%); color:#e6eef6}
+    .wrap{max-width:1200px; margin:28px auto; padding:20px}
+    header{display:flex; justify-content:space-between; align-items:center; gap:12px}
+    header h1{font-size:20px; margin:0}
+    .controls{display:flex; gap:8px; align-items:center}
+    .btn{background:var(--accent); color:#012; padding:8px 12px; border-radius:8px; border:none; cursor:pointer; font-weight:600}
+    .btn.secondary{background:transparent; border:1px solid rgba(255,255,255,0.06); color:var(--muted)}
+    .grid{display:grid; grid-template-columns:repeat(12,1fr); gap:16px; margin-top:18px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border-radius:12px; padding:16px; box-shadow: 0 6px 18px rgba(2,6,23,0.6);}
+    .kpi{grid-column:span 3}
+    .kpi h3{margin:0; font-size:12px; color:var(--muted)}
+    .kpi .value{font-size:22px; margin-top:8px}
+    .wide{grid-column:span 8}
+    .side{grid-column:span 4}
+    .table-wrap{overflow:auto}
+    table{width:100%; border-collapse:collapse; margin-top:8px}
+    th,td{padding:10px 8px; text-align:left; font-size:13px}
+    th{color:var(--muted); font-weight:600; font-size:12px}
+    tr{border-top:1px solid rgba(255,255,255,0.02)}
+    .badge{padding:6px 8px; border-radius:999px; font-size:12px; font-weight:700}
+    .badge.available{background:rgba(16,185,129,0.12); color:var(--accent-2)}
+    .badge.sold{background:rgba(255,255,255,0.04); color:var(--muted)}
+    .search{background:var(--glass); border-radius:10px; padding:8px 10px; display:flex; align-items:center; gap:8px}
+    input,select{background:transparent; border:1px solid rgba(255,255,255,0.04); color:inherit; padding:8px; border-radius:8px}
+    /* modal */
+    .modal-backdrop{position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(2,6,23,0.6)}
+    .modal{background:var(--card); padding:18px; border-radius:12px; width:480px; max-width:95%}
+    label{font-size:12px; color:var(--muted); display:block; margin-top:8px}
+    .row{display:flex; gap:8px}
+    .small{width:60px}
+    footer{margin-top:18px; color:var(--muted); font-size:13px}
+    @media (max-width:900px){
+      .kpi{grid-column:span 6}
+      .wide{grid-column:span 12}
+      .side{grid-column:span 12}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Vehicle Business Dashboard</h1>
+        <div style="color:var(--muted); font-size:13px">Manage inventory, sales, and revenue — interactive single-file demo</div>
+      </div>
+      <div class="controls">
+        <div class="search">
+          <input id="searchInput" placeholder="Search by model, reg no, owner..." style="min-width:220px" />
+          <select id="statusFilter">
+            <option value="all">All status</option>
+            <option value="available">Available</option>
+            <option value="sold">Sold</option>
+            <option value="in_service">In Service</option>
+          </select>
+        </div>
+        <button class="btn" id="addVehicleBtn">+ Add Vehicle</button>
+        <button class="btn secondary" id="refreshBtn">Refresh</button>
+      </div>
+    </header>
+
+    <section class="grid">
+      <!-- KPI cards -->
+      <div class="card kpi">
+        <h3>Total Vehicles</h3>
+        <div class="value" id="kpiTotal">0</div>
+        <div style="color:var(--muted); font-size:12px; margin-top:6px">Active inventory and recently sold</div>
+      </div>
+
+      <div class="card kpi">
+        <h3>Available</h3>
+        <div class="value" id="kpiAvailable">0</div>
+        <div style="color:var(--muted); font-size:12px; margin-top:6px">Ready for sale or rent</div>
+      </div>
+
+      <div class="card kpi">
+        <h3>Sold (30d)</h3>
+        <div class="value" id="kpiSold">0</div>
+        <div style="color:var(--muted); font-size:12px; margin-top:6px">Units sold in last 30 days</div>
+      </div>
+
+      <div class="card kpi">
+        <h3>Revenue (30d)</h3>
+        <div class="value" id="kpiRevenue">₹0</div>
+        <div style="color:var(--muted); font-size:12px; margin-top:6px">Gross sales</div>
+      </div>
+
+      <!-- Charts and table -->
+      <div class="card wide">
+        <h3 style="display:flex; justify-content:space-between; align-items:center">Sales & Fleet Overview
+          <span style="font-size:12px; color:var(--muted)">Last 6 months</span>
+        </h3>
+        <div style="display:flex; gap:16px; margin-top:12px; align-items:flex-start">
+          <canvas id="salesChart" style="flex:1; max-height:260px"></canvas>
+          <div style="width:260px">
+            <canvas id="fleetDonut" style="width:100%; height:160px"></canvas>
+            <div style="color:var(--muted); font-size:13px; margin-top:8px">Breakdown by status</div>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-top:16px">
+          <table id="vehicleTable">
+            <thead>
+              <tr>
+                <th>Reg No</th>
+                <th>Model</th>
+                <th>Type</th>
+                <th>Year</th>
+                <th>Price</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card side">
+        <h3>Quick actions</h3>
+        <div style="margin-top:12px; display:flex; flex-direction:column; gap:8px">
+          <button class="btn" id="bulkMarkSold">Mark selected as Sold</button>
+          <button class="btn secondary" id="exportCsv">Export CSV</button>
+          <button class="btn secondary" id="importSample">Load Sample Data</button>
+        </div>
+
+        <div style="margin-top:18px">
+          <h4 style="margin:0">Top models</h4>
+          <ol id="topModels" style="margin-top:8px; color:var(--muted)"></ol>
+        </div>
+      </div>
+
+    </section>
+
+    <footer>Tip: Click table actions to edit or remove vehicles. This is a single-file interactive demo — customize fields easily.</footer>
+  </div>
+
+  <!-- Modal for add/edit -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3 id="modalTitle">Add Vehicle</h3>
+      <label>Registration No</label>
+      <input id="fldReg" />
+      <label>Model</label>
+      <input id="fldModel" />
+      <div class="row">
+        <div style="flex:1">
+          <label>Type</label>
+          <select id="fldType"><option>Car</option><option>Bike</option><option>Truck</option><option>Bus</option></select>
+        </div>
+        <div style="width:120px">
+          <label>Year</label>
+          <input id="fldYear" type="number" />
+        </div>
+      </div>
+      <label>Price (₹)</label>
+      <input id="fldPrice" type="number" />
+      <label>Status</label>
+      <select id="fldStatus"><option value="available">Available</option><option value="sold">Sold</option><option value="in_service">In Service</option></select>
+
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px">
+        <button class="btn secondary" id="cancelModal">Cancel</button>
+        <button class="btn" id="saveVehicle">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Sample data
+    let vehicles = [];
+
+    function sampleData(){
+      return [
+        {reg:'AP16AB1234', model:'Swift VXi', type:'Car', year:2018, price:600000, status:'available'},
+        {reg:'AP16XY4321', model:'Activa 5G', type:'Bike', year:2021, price:75000, status:'available'},
+        {reg:'AP16TR9001', model:'Tata ACE', type:'Truck', year:2016, price:420000, status:'sold'},
+        {reg:'KA05MG2222', model:'Innova Crysta', type:'Car', year:2019, price:2200000, status:'sold'},
+        {reg:'AP16CS5555', model:'Bajaj Pulsar', type:'Bike', year:2020, price:125000, status:'in_service'},
+        {reg:'TN09GL1111', model:'Eicher Pro', type:'Truck', year:2017, price:650000, status:'available'},
+      ];
+    }
+
+    // DOM refs
+    const tbody = document.querySelector('#vehicleTable tbody');
+    const kpiTotal = document.getElementById('kpiTotal');
+    const kpiAvailable = document.getElementById('kpiAvailable');
+    const kpiSold = document.getElementById('kpiSold');
+    const kpiRevenue = document.getElementById('kpiRevenue');
+    const searchInput = document.getElementById('searchInput');
+    const statusFilter = document.getElementById('statusFilter');
+    const addVehicleBtn = document.getElementById('addVehicleBtn');
+    const modalBackdrop = document.getElementById('modalBackdrop');
+    const modalTitle = document.getElementById('modalTitle');
+    const fldReg = document.getElementById('fldReg');
+    const fldModel = document.getElementById('fldModel');
+    const fldType = document.getElementById('fldType');
+    const fldYear = document.getElementById('fldYear');
+    const fldPrice = document.getElementById('fldPrice');
+    const fldStatus = document.getElementById('fldStatus');
+    const cancelModal = document.getElementById('cancelModal');
+    const saveVehicle = document.getElementById('saveVehicle');
+    const importSample = document.getElementById('importSample');
+    const bulkMarkSold = document.getElementById('bulkMarkSold');
+    const exportCsv = document.getElementById('exportCsv');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const topModels = document.getElementById('topModels');
+
+    let editIndex = -1;
+
+    // Charts
+    let salesChart, fleetDonut;
+
+    function calcKPIs(){
+      kpiTotal.textContent = vehicles.length;
+      const available = vehicles.filter(v=>v.status==='available').length;
+      const sold = vehicles.filter(v=>v.status==='sold').length;
+      kpiAvailable.textContent = available;
+      kpiSold.textContent = sold;
+      // For demo: Revenue = sum price of sold in last 30d (we don't have dates) so use sold prices
+      const revenue = vehicles.filter(v=>v.status==='sold').reduce((s,v)=>s+v.price,0);
+      kpiRevenue.textContent = '₹' + revenue.toLocaleString();
+    }
+
+    function renderTable(filtered){
+      tbody.innerHTML = '';
+      filtered.forEach((v,i)=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${v.reg}</td>
+          <td>${v.model}</td>
+          <td>${v.type}</td>
+          <td>${v.year}</td>
+          <td>₹${v.price.toLocaleString()}</td>
+          <td><span class="badge ${v.status==='available'?'available':'sold'}">${v.status.replace('_',' ')}</span></td>
+          <td style="white-space:nowrap"><button data-i="${i}" class="btn secondary edit">Edit</button> <button data-i="${i}" class="btn secondary remove">Remove</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+      // attach events
+      document.querySelectorAll('.edit').forEach(b=>b.addEventListener('click', e=>{
+        const i = +e.currentTarget.dataset.i; openModal('edit', i);
+      }));
+      document.querySelectorAll('.remove').forEach(b=>b.addEventListener('click', e=>{
+        const i = +e.currentTarget.dataset.i; if(confirm('Remove vehicle '+vehicles[i].reg+'?')){ vehicles.splice(i,1); rebuild(); }
+      }));
+    }
+
+    function rebuild(){
+      calcKPIs();
+      applyFilters();
+      renderTopModels();
+      updateCharts();
+    }
+
+    function applyFilters(){
+      const q = searchInput.value.trim().toLowerCase();
+      const status = statusFilter.value;
+      let filtered = vehicles.filter(v=>{
+        const matchQ = q==='' || [v.reg,v.model,v.type].join(' ').toLowerCase().includes(q);
+        const matchStatus = status==='all' || v.status===status;
+        return matchQ && matchStatus;
+      });
+      renderTable(filtered);
+    }
+
+    function openModal(mode, i=-1){
+      modalBackdrop.style.display='flex';
+      if(mode==='add'){
+        modalTitle.textContent = 'Add Vehicle';
+        fldReg.value=''; fldModel.value=''; fldType.value='Car'; fldYear.value=new Date().getFullYear(); fldPrice.value=0; fldStatus.value='available'; editIndex=-1;
+      } else {
+        modalTitle.textContent = 'Edit Vehicle';
+        const v = vehicles[i]; editIndex = i;
+        fldReg.value=v.reg; fldModel.value=v.model; fldType.value=v.type; fldYear.value=v.year; fldPrice.value=v.price; fldStatus.value=v.status;
+      }
+    }
+
+    function closeModal(){ modalBackdrop.style.display='none'; }
+
+    saveVehicle.addEventListener('click', ()=>{
+      const obj = {reg:fldReg.value.trim(), model:fldModel.value.trim(), type:fldType.value, year:+fldYear.value||0, price:+fldPrice.value||0, status:fldStatus.value};
+      if(!obj.reg || !obj.model){ alert('Please enter registration and model'); return; }
+      if(editIndex>=0){ vehicles[editIndex] = obj; } else { vehicles.unshift(obj); }
+      closeModal(); rebuild();
+    });
+
+    cancelModal.addEventListener('click', closeModal);
+    addVehicleBtn.addEventListener('click', ()=>openModal('add'));
+
+    searchInput.addEventListener('input', applyFilters);
+    statusFilter.addEventListener('change', applyFilters);
+    refreshBtn.addEventListener('click', ()=>{ applyFilters(); updateCharts(); });
+
+    importSample.addEventListener('click', ()=>{ vehicles = sampleData(); rebuild(); });
+
+    bulkMarkSold.addEventListener('click', ()=>{
+      // mark first 2 available as sold for demo
+      let changed=0; for(let v of vehicles){ if(v.status==='available' && changed<2){ v.status='sold'; changed++; }}
+      rebuild();
+    });
+
+    exportCsv.addEventListener('click', ()=>{
+      const csv = ['Reg,Model,Type,Year,Price,Status', ...vehicles.map(v=>`${v.reg},${v.model},${v.type},${v.year},${v.price},${v.status}`)].join('\n');
+      const blob = new Blob([csv], {type:'text/csv'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'vehicles.csv'; a.click(); URL.revokeObjectURL(url);
+    });
+
+    // top models
+    function renderTopModels(){
+      const counts = vehicles.reduce((acc,v)=>{ acc[v.model]=(acc[v.model]||0)+1; return acc; },{});
+      const arr = Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,5);
+      topModels.innerHTML = arr.map(it=>`<li style="color:#e6eef6">${it[0]} <span style="color:var(--muted)">(${it[1]})</span></li>`).join('');
+    }
+
+    // Charts
+    function initCharts(){
+      const ctx = document.getElementById('salesChart').getContext('2d');
+      salesChart = new Chart(ctx, { type:'line', data:{ labels:[], datasets:[{label:'Monthly Sales (₹)', data:[], fill:true, tension:0.4, borderWidth:2}] }, options:{ responsive:true, maintainAspectRatio:false, scales:{y:{ ticks:{callback: v => '₹'+v.toLocaleString() }}}}});
+
+      const ctx2 = document.getElementById('fleetDonut').getContext('2d');
+      fleetDonut = new Chart(ctx2, { type:'doughnut', data:{ labels:['Available','Sold','In Service'], datasets:[{data:[0,0,0], hoverOffset:8}] }, options:{ responsive:true, maintainAspectRatio:true, plugins:{legend:{position:'bottom'}}}});
+    }
+
+    function updateCharts(){
+      // sales: fake last 6 months from sold items count * avg price
+      const months = 6; const labels = [];
+      const now = new Date();
+      for(let i=months-1;i>=0;i--){ const d = new Date(now.getFullYear(), now.getMonth()-i, 1); labels.push(d.toLocaleString('default',{month:'short', year:'2-digit'})); }
+      // distribute sold vehicles across months randomly for demo
+      const soldVehicles = vehicles.filter(v=>v.status==='sold');
+      const monthSums = Array(months).fill(0);
+      soldVehicles.forEach((v,idx)=>{ monthSums[idx%months]+=v.price; });
+
+      salesChart.data.labels = labels;
+      salesChart.data.datasets[0].data = monthSums.map(n=>Math.round(n/1000)); // show in thousands
+      salesChart.update();
+
+      const available = vehicles.filter(v=>v.status==='available').length;
+      const sold = vehicles.filter(v=>v.status==='sold').length;
+      const inService = vehicles.filter(v=>v.status==='in_service').length;
+      fleetDonut.data.datasets[0].data = [available,sold,inService];
+      fleetDonut.update();
+    }
+
+    // init
+    initCharts(); vehicles = sampleData(); rebuild();
+
+    // close modal on backdrop click
+    modalBackdrop.addEventListener('click', (e)=>{ if(e.target===modalBackdrop) closeModal(); });
+
+  </script>
+</body>
+</html>
